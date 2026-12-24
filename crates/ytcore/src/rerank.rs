@@ -322,7 +322,7 @@ fn valid_model(path: &std::path::Path) -> Result<bool> {
         }
         hash.update(&buffer[..n]);
     }
-    Ok(format!("{:x}", hash.finalize()) == MODEL_HASH)
+    Ok(crate::hex_digest(&hash.finalize()) == MODEL_HASH)
 }
 
 /// Obtém o modelo oficial em arquivo temporário e só o instala após verificar SHA-256.
