@@ -2,10 +2,7 @@
   "mcpServers": {
     "youtube-mcp": {
       "command": "ytkb",
-      "args": ["mcp"],
-      "env": {
-        "YTKB_LLM": "off"
-      }
+      "args": ["mcp"]
     }
   }
 }

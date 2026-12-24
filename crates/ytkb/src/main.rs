@@ -657,8 +657,8 @@ async fn main() {
 
 async fn classify_session(
     data: &mut Session,
-    server: Option<std::path::PathBuf>,
-    model: Option<std::path::PathBuf>,
+    _server: Option<std::path::PathBuf>,
+    _model: Option<std::path::PathBuf>,
 ) -> Result<Vec<ytcore::rerank::RankedVideo>> {
     let mut queries: Vec<String> = if data.queries.is_empty() {
         vec![data.query.clone()]
@@ -668,82 +668,22 @@ async fn classify_session(
     if !data.query.trim().is_empty() && !queries.contains(&data.query) {
         queries.insert(0, data.query.clone());
     }
-    let mode = std::env::var("YTKB_RERANK")
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    let disabled = mode == "off";
-    let force_llm = mode == "llm";
-    let server = if disabled || force_llm {
-        None
-    } else {
-        server.or_else(ytcore::rerank::find_server)
-    };
-    if server.is_none() {
-        let llm_disabled = std::env::var("YTKB_LLM")
-            .map(|v| v.eq_ignore_ascii_case("off"))
-            .unwrap_or(false);
-        if !disabled && !llm_disabled && ytcore::rerank::find_claude_cli().is_some() {
-            eprintln!(
-                "llama-server indisponível. Tentando classificação headless pelo Claude (claude -p)."
-            );
-            match ytcore::rerank::llm_rank_queries(&queries, &data.videos).await {
-                Ok(result) => {
-                    data.videos = result
-                        .ranked
-                        .iter()
-                        .map(|item| item.video.clone())
-                        .collect();
-                    data.scores = result.scores;
-                    data.score_reasons = result.score_reasons;
-                    data.model_scores = result.model_scores;
-                    return Ok(result.ranked);
-                }
-                Err(error) => {
-                    eprintln!(
-                        "Classificação headless pelo Claude falhou ({error:#}). Usando classificação por palavras."
-                    );
-                }
-            }
-        } else if !disabled {
-            eprintln!("llama-server indisponível. Usando classificação por palavras.");
-        }
-        let ranked = ytcore::rerank::lexical_rank_queries(&queries, &data.videos);
-        data.videos = ranked.iter().map(|item| item.video.clone()).collect();
-        data.scores = ranked
-            .iter()
-            .map(|item| (item.video.id.clone(), item.score))
-            .collect();
-        data.score_reasons = ranked
-            .iter()
-            .filter_map(|item| {
-                item.reason
-                    .as_ref()
-                    .map(|r| (item.video.id.clone(), r.clone()))
-            })
-            .collect();
-        data.model_scores.clear();
-        return Ok(ranked);
-    }
-    let server = server.unwrap();
-    let model = match model {
-        Some(path) => path,
-        None => {
-            let root = Store::default_root()?;
-            eprintln!("Verificando modelo local de classificação (aproximadamente 640 MB).");
-            ytcore::rerank::ensure_model(&root.join("models")).await?
-        }
-    };
-    let service = ytcore::rerank::LocalServer::start(&server, &model).await?;
-    let result = ytcore::rerank::rerank_queries(service.port, &queries, &data.videos).await?;
-    data.videos = result
-        .ranked
+    let ranked = ytcore::rerank::lexical_rank_queries(&queries, &data.videos);
+    data.videos = ranked.iter().map(|item| item.video.clone()).collect();
+    data.scores = ranked
         .iter()
-        .map(|item| item.video.clone())
+        .map(|item| (item.video.id.clone(), item.score))
         .collect();
-    data.scores = result.scores;
-    data.score_reasons = result.score_reasons;
-    data.model_scores = result.model_scores;
-    Ok(result.ranked)
+    data.score_reasons = ranked
+        .iter()
+        .filter_map(|item| {
+            item.reason
+                .as_ref()
+                .map(|r| (item.video.id.clone(), r.clone()))
+        })
+        .collect();
+    data.model_scores.clear();
+    Ok(ranked)
 }
 
 async fn run(cli: Cli) -> Result<()> {

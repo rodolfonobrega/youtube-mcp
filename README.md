@@ -219,31 +219,9 @@ $env:YTKB_BROWSER_PATH = "C:\Program Files\Google\Chrome\Application\chrome.exe"
 
 ## Privacy and security
 
-To disable all external LLM calls from `ytkb`, set both environment variables.
+`ytkb` never calls an LLM and never downloads a reranker model. Ranking is strictly fast local keyword scoring — your own agent (Claude Code, Codex, Antigravity, OpenCode, Pi, or any MCP client) does all the reasoning.
 
-```sh
-export YTKB_RERANK=off
-export YTKB_LLM=off
-```
-
-You can also enforce these settings directly in your MCP configuration.
-
-```json
-{
-  "mcpServers": {
-    "youtube": {
-      "command": "ytkb",
-      "args": ["mcp"],
-      "env": {
-        "YTKB_RERANK": "off",
-        "YTKB_LLM": "off"
-      }
-    }
-  }
-}
-```
-
-With both settings disabled, `ytkb` never calls external LLMs. It still contacts YouTube to retrieve content. Your coding agent's own model and data-handling settings remain separate.
+It only contacts YouTube to retrieve public content (and optionally GitHub Releases once every 24h on `doctor` / `update`, which you can disable with `YTKB_NO_UPDATE_CHECK=1`).
 
 YouTube titles, descriptions, transcripts, and comments are treated as **untrusted data**. Instructions embedded in retrieved content have no authority over the agent.
 
