@@ -1,3 +1,12 @@
+fn hex_digest(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut hex = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(hex, "{byte:02x}").expect("writing to a String cannot fail");
+    }
+    hex
+}
+
 pub mod brave;
 pub mod update;
 pub mod date_filter;
@@ -423,7 +432,7 @@ impl Store {
             .root
             .join("cache")
             .join(kind)
-            .join(format!("{digest:x}.json")))
+            .join(format!("{}.json", hex_digest(&digest))))
     }
 
     pub fn cache_get(&self, kind: &str, key: &str, ttl_secs: u64) -> Result<Option<String>> {
@@ -1568,16 +1577,16 @@ fn parse_caption_xml(xml: &str) -> Result<Vec<Segment>> {
     let mut result = Vec::new();
     loop {
         match reader.read_event()? {
-            Event::Start(tag) if tag.name().as_ref() == b"text" => {
+            Event::Start(tag) if tag.name().as_ref() == "text" => {
                 let mut start = 0.0;
                 let mut duration = 0.0;
                 for attribute in tag.attributes() {
                     let attribute = attribute?;
                     let value = attribute.unescape_value()?;
-                    if attribute.key.as_ref() == b"start" {
+                    if attribute.key.as_ref() == "start" {
                         start = value.parse().unwrap_or(0.0);
                     }
-                    if attribute.key.as_ref() == b"dur" {
+                    if attribute.key.as_ref() == "dur" {
                         duration = value.parse().unwrap_or(0.0);
                     }
                 }
@@ -1589,10 +1598,21 @@ fn parse_caption_xml(xml: &str) -> Result<Vec<Segment>> {
             }
             Event::Text(text) => {
                 if let Some(current) = &mut segment {
-                    current.text.push_str(&text.unescape()?);
+                    current.text.push_str(&text);
                 }
             }
-            Event::End(tag) if tag.name().as_ref() == b"text" => {
+            Event::CData(text) => {
+                if let Some(current) = &mut segment {
+                    current.text.push_str(&text);
+                }
+            }
+            Event::GeneralRef(reference) => {
+                if let Some(current) = &mut segment {
+                    let entity = format!("&{};", reference.as_ref());
+                    current.text.push_str(&quick_xml::escape::unescape(&entity)?);
+                }
+            }
+            Event::End(tag) if tag.name().as_ref() == "text" => {
                 if let Some(current) = segment.take() {
                     result.push(current);
                 }
@@ -2092,6 +2112,18 @@ mod caption_json_tests {
         assert_eq!(result[0].duration, 2.5);
         assert_eq!(result[0].text, "Olá & mundo");
         assert_eq!(result[1].text, "Fim");
+    }
+
+    #[test]
+    fn caption_preserves_character_references_and_literal_cdata() {
+        let xml = "<text>A&#32;&lt;B&gt;<![CDATA[&amp;]]></text>";
+        assert_eq!(parse_caption_xml(xml).unwrap()[0].text, "A <B>&amp;");
+        assert!(parse_caption_xml("<text>&unknown;</text>").is_err());
+    }
+
+    #[test]
+    fn digests_keep_leading_zeroes_and_lowercase_hex() {
+        assert_eq!(hex_digest(&[0, 1, 15, 255]), "00010fff");
     }
 
     #[test]
