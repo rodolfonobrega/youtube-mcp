@@ -1,0 +1,85 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+    paths-ignore: ["docs/**", "**.md"]
+  workflow_dispatch:
+    inputs:
+      include_macos:
+        description: "Include macOS ARM64 build (higher GitHub Actions minute cost)"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.include_macos && '[{"os":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu","asset":"youtube-mcp-linux-x86_64.tar.gz","bin":"ytkb"},{"os":"windows-latest","target":"x86_64-pc-windows-msvc","asset":"youtube-mcp-windows-x86_64.zip","bin":"ytkb.exe"},{"os":"macos-latest","target":"aarch64-apple-darwin","asset":"youtube-mcp-macos-arm64.tar.gz","bin":"ytkb"}]' || '[{"os":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu","asset":"youtube-mcp-linux-x86_64.tar.gz","bin":"ytkb"},{"os":"windows-latest","target":"x86_64-pc-windows-msvc","asset":"youtube-mcp-windows-x86_64.zip","bin":"ytkb.exe"}]') }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Build ytkb (CLI + MCP server)
+        run: cargo build --release --locked -p ytkb --target ${{ matrix.target }}
+
+      - name: Package (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          mkdir -p dist/plugin
+          cp target/${{ matrix.target }}/release/ytkb dist/
+          cp -r .claude-plugin .mcp.json skills README.md dist/plugin/
+          tar -C dist -czf ${{ matrix.asset }} ytkb plugin
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/plugin | Out-Null
+          Copy-Item target/${{ matrix.target }}/release/ytkb.exe dist/
+          Copy-Item -Recurse .claude-plugin, .mcp.json, skills, README.md dist/plugin/
+          Compress-Archive -Path dist/* -DestinationPath ${{ matrix.asset }} -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+          retention-days: 14
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd artifacts
+          sha256sum youtube-mcp-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            artifacts/youtube-mcp-*
+            artifacts/SHA256SUMS.txt

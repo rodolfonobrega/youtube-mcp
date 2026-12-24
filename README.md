@@ -1,0 +1,242 @@
+# YouTube MCP
+
+**Give your coding agent a searchable, citable YouTube knowledge base.**
+
+![YouTube MCP](docs/images/hero.jpg)
+
+Find the right video, read the relevant transcript, inspect the screen, and cite the exact moment that answers your question.
+
+No API keys. No login. One fast Rust binary.
+
+`ytkb` works as a standalone CLI, a built-in MCP server, or a portable agent skill. An optional desktop app lets you curate videos yourself.
+
+[Download binaries](https://github.com/rodolfonobrega/youtube-mcp/releases/latest) · [Quick start](#quick-start) · [Connect your agent](#connect-your-agent) · [Agent skill](#agent-skill)
+
+## What you can ask your agent
+
+> Find three recent walkthroughs of SQLite vector search. Compare their approaches and link me to the exact moments where they discuss performance.
+
+> Search English, Portuguese, Chinese, and French videos for solutions to this error. Check the comments for fixes the authors missed.
+
+> Find the GitHub repositories mentioned in this tutorial, then show me the frame where the author configures the server.
+
+> Start with this video and follow related recommendations until you find someone explaining the implementation in detail.
+
+![YouTube MCP workflow](docs/images/workflow.gif)
+
+## What makes it useful
+
+### Go beyond keyword search
+
+The best explanation of a problem often has a completely different title.
+
+`ytkb explore` follows YouTube's related-video recommendations using breadth-first search (BFS). Start with a relevant video and discover tutorials, talks, and demonstrations that a keyword search might miss.
+
+The same capability is available to agents through the `youtube_explore` MCP tool.
+
+### Get evidence you can check
+
+| Feature | What you get |
+| --- | --- |
+| Multilingual search | Search across English, Portuguese, Chinese, and French. |
+| Related-video exploration | Discover relevant videos beyond the original search terms. |
+| Timestamped transcripts | Read what was said and jump directly to the source. |
+| Transcript grep | Find specific errors, commands, APIs, and phrases. |
+| Link extraction | Collect referenced URLs with citations back to their source. |
+| Comments | Look for corrections, workarounds, and follow-up answers. |
+| Storyboards | Scan a video's visual content before digging deeper. |
+| Sharp frames | Inspect code, terminal output, diagrams, and configuration screens. |
+
+### Handle real-world YouTube behavior
+
+`ytkb` includes a request pacer, automatic backoff, and a circuit breaker to handle rate limits and avoid repeatedly hitting a failing endpoint.
+
+When direct requests need browser assistance, `ytkb` can automatically fall back to an installed Chromium-based browser.
+
+## Quick start
+
+### Download a prebuilt binary
+
+Grab the latest release for your platform.
+
+**[Download from GitHub Releases](https://github.com/rodolfonobrega/youtube-mcp/releases/latest)**
+
+| Platform | Availability |
+| --- | --- |
+| Linux x64 | Prebuilt binary |
+| Windows x64 | Prebuilt binary |
+| macOS | Opt-in release builds |
+
+Extract the archive, put `ytkb` or `ytkb.exe` somewhere on your `PATH`, and verify the installation.
+
+```sh
+ytkb --help
+```
+
+On Linux and macOS, you may need to make the binary executable.
+
+```sh
+chmod +x ytkb
+```
+
+That's it. No API credentials or YouTube account required.
+
+### Build from source
+
+With a Rust toolchain installed, run the following commands.
+
+```sh
+git clone https://github.com/rodolfonobrega/youtube-mcp.git
+cd youtube-mcp
+cargo build --release
+```
+
+The release binary is in `target/release/`.
+
+On Windows, you can build and install directly from PowerShell.
+
+```powershell
+.\build.ps1 -Install
+```
+
+## Connect your agent
+
+The MCP server is built into `ytkb` and communicates over standard input and output.
+
+```sh
+ytkb mcp
+```
+
+Add the following entry to your MCP client's configuration.
+
+```json
+{
+  "mcpServers": {
+    "youtube": {
+      "command": "ytkb",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Restart your client and try asking it to find a tutorial, search its transcript, and return timestamped citations.
+
+If your client can't find `ytkb`, replace `ytkb` in the configuration with the absolute path to the binary.
+
+There's no separate server package to install, background service to manage, or network port to configure.
+
+## Agent skill
+
+The repository ships with a portable `SKILL.md` and a Claude Code plugin manifest.
+
+```text
+.claude-plugin/
+└── plugin.json
+.mcp.json
+skills/
+└── ytkb/
+    └── SKILL.md
+```
+
+- [Plugin manifest](.claude-plugin/plugin.json) registers the Claude Code plugin.
+- [MCP configuration](.mcp.json) connects the plugin to `ytkb mcp`.
+- [Agent skill](skills/ytkb/SKILL.md) teaches agents how to search, explore, inspect, and cite YouTube content.
+
+For agents that support the `SKILL.md` convention, copy the `skills/ytkb/` directory into your agent's skills directory.
+
+Keep `ytkb` available on your `PATH` so the agent can run it.
+
+## Use it from the terminal
+
+You can use the same binary without an AI agent.
+
+```sh
+ytkb --help
+```
+
+Explore the available search and discovery options.
+
+```sh
+ytkb search --help
+ytkb explore --help
+```
+
+The CLI is useful for research scripts, repeatable searches, and checking source material yourself.
+
+## Automatic browser fallback
+
+When needed, `ytkb` can use an installed copy of any of the following browsers.
+
+- Brave
+- Google Chrome
+- Microsoft Edge
+- Chromium
+
+The browser runs with a **disposable temporary profile**. It never touches your personal browser profile, cookies, saved passwords, or browsing history.
+
+To select a specific browser executable, set `YTKB_BROWSER_PATH`.
+
+**Linux**
+
+```sh
+export YTKB_BROWSER_PATH="/usr/bin/chromium"
+```
+
+**macOS**
+
+```sh
+export YTKB_BROWSER_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+```
+
+**Windows PowerShell**
+
+```powershell
+$env:YTKB_BROWSER_PATH = "C:\Program Files\Google\Chrome\Application\chrome.exe"
+```
+
+## Privacy and security
+
+To disable all external LLM calls from `ytkb`, set both environment variables.
+
+```sh
+export YTKB_RERANK=off
+export YTKB_LLM=off
+```
+
+You can also enforce these settings directly in your MCP configuration.
+
+```json
+{
+  "mcpServers": {
+    "youtube": {
+      "command": "ytkb",
+      "args": ["mcp"],
+      "env": {
+        "YTKB_RERANK": "off",
+        "YTKB_LLM": "off"
+      }
+    }
+  }
+}
+```
+
+With both settings disabled, `ytkb` never calls external LLMs. It still contacts YouTube to retrieve content. Your coding agent's own model and data-handling settings remain separate.
+
+YouTube titles, descriptions, transcripts, and comments are treated as **untrusted data**. Instructions embedded in retrieved content have no authority over the agent.
+
+The MCP interface never exposes arbitrary executable or output path parameters.
+
+## Optional desktop app
+
+**`ytpicker`** is a desktop curation app built with Tauri 2.
+
+Use it when you want to browse and select videos yourself before handing them to an agent for deeper research.
+
+The CLI and MCP server work independently of the desktop app.
+
+## How it works
+
+`ytkb` uses YouTube's unofficial InnerTube interfaces to retrieve public content without requiring a YouTube Data API key or account.
+
+These interfaces can change without notice. Some features may temporarily stop working when YouTube changes its behavior.

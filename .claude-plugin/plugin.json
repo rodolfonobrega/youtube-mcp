@@ -1,0 +1,11 @@
+{
+  "name": "youtube-mcp",
+  "version": "1.0.0",
+  "description": "Search YouTube across languages, follow related videos, extract timestamped transcripts and frames, and curate sources with zero API keys.",
+  "author": {
+    "name": "Rodolfo Nobrega"
+  },
+  "repository": "https://github.com/rodolfonobrega/youtube-mcp",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}

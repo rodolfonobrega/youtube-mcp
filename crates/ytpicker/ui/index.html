@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>YTPicker — Escolher vídeos</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="light">
+  <header class="app-header">
+    <div class="app-title">
+      <strong>Escolher vídeos</strong>
+      <span id="topCounts" class="subtitle"></span>
+    </div>
+    <div class="header-actions">
+      <button id="layout" class="icon-btn" title="Alternar grade/lista">☰</button>
+      <button id="theme" title="Alternar tema claro/escuro">◐ Tema</button>
+    </div>
+  </header>
+  <div id="warningBand" class="warning-band" hidden>
+    <span id="warningText"></span>
+    <div class="warning-actions">
+      <button id="braveSearch" title="Pedir ao agente para buscar no Brave">Buscar pelo Brave</button>
+      <button id="retrySearch" title="Pedir ao agente para tentar a busca novamente">Tentar de novo</button>
+    </div>
+  </div>
+  <div id="workspace">
+    <main id="pickerMain" class="no-detail">
+      <aside id="sidebar">
+        <div id="history" class="history"></div>
+      </aside>
+      <section id="centerColumn">
+        <div class="search-banner">
+          <div class="top-row">
+            <span class="yt-mark" aria-hidden="true">▶</span>
+            <span id="topSummary" class="summary-line"></span>
+            <button id="pathToggle" title="Mostrar consultas e caminho da busca">Ver caminho</button>
+          </div>
+          <div id="topChips" class="top-chips"></div>
+          <div id="message" class="subtitle"></div>
+          <div id="pathBox" class="path-box" hidden></div>
+        </div>
+        <div class="toolbar" role="search">
+          <input id="filter" class="toolbar-search" placeholder="Filtrar título ou canal" autocomplete="off" title="Filtrar título ou canal">
+          <select id="langFilter" title="Idioma"><option value="">Idioma</option></select>
+          <select id="durationFilter" title="Duração">
+            <option value="">Duração</option>
+            <option value="short" title="Shorts (até 4 min)">Shorts</option>
+            <option value="medium" title="Médios (4–20 min)">Médios</option>
+            <option value="long" title="Longos (mais de 20 min)">Longos</option>
+          </select>
+          <select id="originFilter" title="Origem">
+            <option value="">Origem</option>
+            <option value="youtube">YouTube</option>
+            <option value="brave">Brave</option>
+          </select>
+          <select id="publishedFilter" title="Publicação relativa">
+            <option value="">Publicado</option>
+            <option value="day">Hoje</option>
+            <option value="week">Esta semana</option>
+            <option value="month">Este mês</option>
+            <option value="year">Este ano</option>
+          </select>
+          <label class="toolbar-check" title="Somente vídeos com transcrição em cache"><input type="checkbox" id="transcriptOnly"> Com transcrição</label>
+          <label class="toolbar-check" title="Mostrar apenas vídeos marcados"><input type="checkbox" id="selectedOnly"> Escolhidos</label>
+          <span class="date-range" title="Período exato de publicação">
+            <input id="publishedFrom" type="date" title="Publicado de">
+            <span>até</span>
+            <input id="publishedTo" type="date" title="Publicado até">
+          </span>
+          <span class="toolbar-spacer"></span>
+          <span id="count" class="list-count"></span>
+        </div>
+        <div id="videos" class="grid"></div>
+      </section>
+      <aside id="details" hidden></aside>
+    </main>
+    <section id="sentScreen" hidden>
+      <div class="sent-card">
+        <div class="sent-icon">✓</div>
+        <h1>Seleção enviada</h1>
+        <p id="sentSummary" class="subtitle"></p>
+        <details id="notChosenDetails" class="not-chosen">
+          <summary id="notChosenSummary"></summary>
+          <div id="notChosenList" class="not-chosen-list"></div>
+        </details>
+        <button id="reopen" class="primary" title="Voltar para a seleção">Reabrir escolha</button>
+      </div>
+    </section>
+  </div>
+  <footer id="footer">
+    <div class="footer-info">
+      <span id="summary">Nenhum vídeo escolhido</span>
+      <span class="shortcuts">Y usar · N descartar · S prioridade · Ctrl+Enter enviar</span>
+    </div>
+    <div class="footer-actions">
+      <button id="more" title="Pedir mais resultados ao agente">Pedir mais…</button>
+      <button id="send" class="primary" title="Enviar seleção (Ctrl+Enter)">Enviar 0 vídeos</button>
+    </div>
+  </footer>
+  <div id="confirmModal" class="modal-overlay" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+      <h2 id="confirmTitle">Enviar seleção?</h2>
+      <p id="confirmText"></p>
+      <div class="modal-actions">
+        <button id="confirmCancel">Cancelar</button>
+        <button id="confirmSend" class="primary">Enviar</button>
+      </div>
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
