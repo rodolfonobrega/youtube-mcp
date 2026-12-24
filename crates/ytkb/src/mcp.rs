@@ -153,6 +153,19 @@ fn tools_schema() -> Value {
             "name": "youtube_doctor",
             "description": "Check live connectivity against YouTube endpoints (search, details, related, comments, transcript).",
             "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "youtube_frame",
+            "description": "Capture a video frame as an image so the agent can visually inspect slides, charts, hardware, recipes, diagrams, or screens. Uses YouTube storyboards by default; set sharp=true for a full-resolution browser screenshot.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "YouTube video ID." },
+                    "time": { "type": "string", "description": "Timestamp such as '2:05' or '125'." },
+                    "sharp": { "type": "boolean", "default": false, "description": "If true, capture a sharp frame using an isolated Chromium browser." }
+                },
+                "required": ["id", "time"]
+            }
         }
     ])
 }
@@ -489,6 +502,30 @@ async fn call_tool(name: &str, args: &Value, client: &Client) -> Result<Value> {
     }
 }
 
+fn encode_base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((n >> 6) & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(n & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
 fn write_msg(stdout: &mut impl Write, msg: &Value) -> io::Result<()> {
     let line = serde_json::to_string(msg).map_err(io::Error::other)?;
     stdout.write_all(line.as_bytes())?;
@@ -547,24 +584,74 @@ pub async fn serve(client: &Client) -> Result<()> {
                     .get("arguments")
                     .cloned()
                     .unwrap_or_else(|| json!({}));
-                match call_tool(tool, &args, client).await {
-                    Ok(value) => json!({
-                        "jsonrpc": "2.0",
-                        "id": id,
-                        "result": {
-                            "content": [{ "type": "text", "text": serde_json::to_string_pretty(&value).unwrap_or_default() }],
-                            "structuredContent": value,
-                            "isError": false
-                        }
-                    }),
-                    Err(e) => json!({
-                        "jsonrpc": "2.0",
-                        "id": id,
-                        "result": {
-                            "content": [{ "type": "text", "text": format!("{e:#}") }],
-                            "isError": true
-                        }
-                    }),
+                if tool == "youtube_frame" {
+                    let frame_res: Result<(String, f64, bool, Vec<u8>)> = async {
+                        let vid = req_str(&args, "id")?.to_owned();
+                        ytcore::validate_video_id(&vid)?;
+                        let time_str = req_str(&args, "time")?;
+                        let seconds = ytcore::links::parse_time(time_str)?;
+                        let sharp = args.get("sharp").and_then(Value::as_bool).unwrap_or(false);
+                        let png = if sharp {
+                            let v = vid.clone();
+                            tokio::task::spawn_blocking(move || ytcore::brave::frame(&v, seconds))
+                                .await??
+                        } else {
+                            let tmp_path = std::env::temp_dir().join(format!(
+                                "ytkb-mcp-frame-{}-{}-{}.png",
+                                vid,
+                                seconds as u64,
+                                now_ms()
+                            ));
+                            let res = client.storyboard_frame(&vid, seconds, &tmp_path).await;
+                            let bytes = std::fs::read(&tmp_path);
+                            let _ = std::fs::remove_file(&tmp_path);
+                            res?;
+                            bytes?
+                        };
+                        Ok((vid, seconds, sharp, png))
+                    }
+                    .await;
+                    match frame_res {
+                        Ok((vid, seconds, sharp, png)) => json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": {
+                                "content": [
+                                    { "type": "image", "data": encode_base64(&png), "mimeType": "image/png" },
+                                    { "type": "text", "text": format!("Frame from {vid} at {seconds:.1}s (sharp={sharp})") }
+                                ],
+                                "isError": false
+                            }
+                        }),
+                        Err(e) => json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": {
+                                "content": [{ "type": "text", "text": format!("{e:#}") }],
+                                "isError": true
+                            }
+                        }),
+                    }
+                } else {
+                    match call_tool(tool, &args, client).await {
+                        Ok(value) => json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": {
+                                "content": [{ "type": "text", "text": serde_json::to_string_pretty(&value).unwrap_or_default() }],
+                                "structuredContent": value,
+                                "isError": false
+                            }
+                        }),
+                        Err(e) => json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": {
+                                "content": [{ "type": "text", "text": format!("{e:#}") }],
+                                "isError": true
+                            }
+                        }),
+                    }
                 }
             }
             _ => json!({

@@ -1,6 +1,6 @@
 # YouTube MCP
 
-**Give your coding agent a searchable, citable YouTube knowledge base.**
+**Give any AI agent a searchable, citable YouTube knowledge base.**
 
 ![YouTube MCP](docs/images/hero-yt.jpg)
 
@@ -14,13 +14,13 @@ No API keys. No login. One fast Rust binary.
 
 ## What you can ask your agent
 
-> Find three recent walkthroughs of SQLite vector search. Compare their approaches and link me to the exact moments where they discuss performance.
+> Compare three well-reviewed talks on personal finance or index investing. Summarize where they agree, where they disagree, and give me the exact timestamps.
 
-> Search English, Portuguese, Chinese, and French videos for solutions to this error. Check the comments for fixes the authors missed.
+> Search English, Portuguese, Chinese, and French videos for how to diagnose this issue on my coffee machine, bike, or laptop. Check the comments for fixes the authors missed.
 
-> Find the GitHub repositories mentioned in this tutorial, then show me the frame where the author configures the server.
+> Show me the exact frame from this lecture, tutorial, or hardware teardown where the slide, chart, or diagram appears — and explain what's on screen.
 
-> Start with this video and follow related recommendations until you find someone explaining the implementation in detail.
+> Start with this video and follow related recommendations until you find someone explaining the topic in real depth (even if the title uses completely different words).
 
 ![YouTube MCP workflow](docs/images/workflow.gif)
 
@@ -44,8 +44,8 @@ The same capability is available to agents through the `youtube_explore` MCP too
 | Transcript grep | Find specific errors, commands, APIs, and phrases. |
 | Link extraction | Collect referenced URLs with citations back to their source. |
 | Comments | Look for corrections, workarounds, and follow-up answers. |
-| Storyboards | Scan a video's visual content before digging deeper. |
-| Sharp frames | Inspect code, terminal output, diagrams, and configuration screens. |
+| Storyboards | Scan a video's visual content quickly before digging deeper. |
+| Video frames (MCP + CLI) | Your agent can actually **see frames from the video** (`youtube_frame` returns PNG images directly over MCP — slides, charts, diagrams, hardware, recipes, or screens). Use `sharp: true` / `--sharp` for a full-resolution browser capture. |
 
 ### Handle real-world YouTube behavior
 
@@ -119,7 +119,7 @@ claude --plugin-dir /path/to/youtube-mcp
 
 Then just ask naturally:
 
-> Find Rust async deep dives across English, Portuguese, Chinese, and French. Follow related videos to catch good talks with different titles, then summarize the key ideas with exact timestamps.
+> Search English, Portuguese, Chinese, and French videos on sourdough hydration, home solar sizing, or SQLite indexing. Follow related videos to catch great talks with different titles, inspect the key visual frame with `youtube_frame`, and summarize the takeaways with exact timestamps.
 
 ### Other MCP clients
 
