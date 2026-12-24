@@ -101,6 +101,28 @@ On Windows, you can build and install directly from PowerShell.
 
 ## Connect your agent
 
+### Using with Claude Code
+
+![YouTube MCP in Claude Code](docs/images/claude-code-mcp.gif)
+
+Register the stdio MCP server in one command:
+
+```sh
+claude mcp add youtube -- ytkb mcp
+```
+
+Or load the repository directly as a Claude Code plugin (uses `.claude-plugin/plugin.json`, `.mcp.json`, and `skills/ytkb/SKILL.md`):
+
+```sh
+claude --plugin-dir /path/to/youtube-mcp
+```
+
+Then just ask naturally:
+
+> Find Rust async deep dives across English, Portuguese, Chinese, and French. Follow related videos to catch good talks with different titles, then summarize the key ideas with exact timestamps.
+
+### Other MCP clients
+
 The MCP server is built into `ytkb` and communicates over standard input and output.
 
 ```sh
