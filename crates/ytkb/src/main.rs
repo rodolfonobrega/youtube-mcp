@@ -200,6 +200,12 @@ enum Command {
     Clean { session: String },
     /// Testa pesquisa, detalhes, relacionados, comentários e transcrição.
     Doctor,
+    /// Verifica se há nova versão disponível no GitHub Releases.
+    Update {
+        /// Ignora o cache de 24h e consulta o GitHub imediatamente.
+        #[arg(long)]
+        check: bool,
+    },
     /// Inicia o servidor MCP stdio (JSON-RPC 2.0).
     Mcp,
 }
@@ -1146,6 +1152,36 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Mcp => {
             mcp::serve(&client).await?;
         }
+        Command::Update { check: _ } => {
+            let root = Store::default_root()?;
+            let status = ytcore::update::check_for_updates(
+                &root,
+                ytcore::update::DEFAULT_REPO,
+                env!("CARGO_PKG_VERSION"),
+                true,
+            )
+            .await;
+            if cli.json {
+                print_result(&status, true)?;
+            } else if status.update_available {
+                println!(
+                    "Update available: {} -> {}\nDownload: {}\nClaude plugin: claude plugin update youtube-mcp",
+                    status.current_version,
+                    status.latest_version.as_deref().unwrap_or("?"),
+                    status.release_url
+                );
+            } else if let Some(err) = status.error {
+                println!(
+                    "Current version: {} (could not check updates: {err})",
+                    status.current_version
+                );
+            } else {
+                println!(
+                    "Up to date (version {})",
+                    status.current_version
+                );
+            }
+        }
         Command::Doctor => {
             let id = "jNQXAC9IVRw";
             let mut failed = false;
@@ -1200,11 +1236,32 @@ async fn run(cli: Cli) -> Result<()> {
                     }
                 }
             }
+            let update = match Store::default_root() {
+                Ok(root) => Some(
+                    ytcore::update::check_for_updates(
+                        &root,
+                        ytcore::update::DEFAULT_REPO,
+                        env!("CARGO_PKG_VERSION"),
+                        false,
+                    )
+                    .await,
+                ),
+                Err(_) => None,
+            };
             if cli.json {
                 print_result(
-                    &serde_json::json!({"ok": !failed, "checks": report}),
+                    &serde_json::json!({"ok": !failed, "checks": report, "update": update}),
                     true,
                 )?;
+            } else if let Some(ref u) = update {
+                if u.update_available {
+                    eprintln!(
+                        "Update available: {} -> {} ({})",
+                        u.current_version,
+                        u.latest_version.as_deref().unwrap_or("?"),
+                        u.release_url
+                    );
+                }
             }
             if failed {
                 anyhow::bail!("Um ou mais testes de acesso falharam");

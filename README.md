@@ -2,7 +2,7 @@
 
 **Give your coding agent a searchable, citable YouTube knowledge base.**
 
-![YouTube MCP](docs/images/hero.jpg)
+![YouTube MCP](docs/images/hero-yt.jpg)
 
 Find the right video, read the relevant transcript, inspect the screen, and cite the exact moment that answers your question.
 

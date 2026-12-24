@@ -471,7 +471,19 @@ async fn call_tool(name: &str, args: &Value, client: &Client) -> Result<Value> {
                     }
                 }
             }
-            Ok(json!({ "ok": ok, "checks": out }))
+            let update = match Store::default_root() {
+                Ok(root) => Some(
+                    ytcore::update::check_for_updates(
+                        &root,
+                        ytcore::update::DEFAULT_REPO,
+                        env!("CARGO_PKG_VERSION"),
+                        false,
+                    )
+                    .await,
+                ),
+                Err(_) => None,
+            };
+            Ok(json!({ "ok": ok, "checks": out, "update": update }))
         }
         other => anyhow::bail!("Unknown tool: {other}"),
     }

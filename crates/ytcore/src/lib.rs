@@ -1,4 +1,5 @@
 pub mod brave;
+pub mod update;
 pub mod date_filter;
 pub mod explore;
 pub mod links;

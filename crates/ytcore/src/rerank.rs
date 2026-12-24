@@ -223,7 +223,8 @@ impl LocalServer {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x08000000);
         }
-        let child = command
+        #[allow(unused_mut)]
+        let mut child = command
             .spawn()
             .context("Não foi possível iniciar llama-server")?;
         #[cfg(windows)]
