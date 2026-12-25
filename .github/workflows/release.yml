@@ -64,6 +64,7 @@ jobs:
         with:
           name: ${{ matrix.asset }}
           path: ${{ matrix.asset }}
+          compression-level: 0
           retention-days: 7
 
   release:
