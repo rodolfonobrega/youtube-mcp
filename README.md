@@ -150,6 +150,8 @@ There's no separate server package to install, background service to manage, or 
 
 The optional `youtube_search` argument `limit` limits the returned list, while the complete results remain in the saved session. For `youtube_explore`, `limit` is the maximum **total** session size, including existing videos, with a maximum of 200. When the session already meets that limit, the response explains why no related videos were fetched. Captions can contain recognition errors: verify important prices and numbers against the original audio at the returned timestamps.
 
+To reduce context usage, pass `compact: true` to `youtube_search` or `youtube_explore` to omit descriptions, thumbnails, and other extended metadata. Set `rank: true` to order returned results using local lexical matching before applying `limit` (search) or `response_limit` (explore). This is approximate: useful videos with different wording or languages can rank lower, and the complete session stays available. For exploration, `only_new: true` returns only discoveries from that call; `response_limit` caps the number returned separately from the session-size `limit`. For long transcripts, `max_segments` limits each page, and `next_offset` can be used as `offset` with the same time range to fetch the next page. These options reduce response size, not the cost of fetching the underlying YouTube data.
+
 ## Agent skill
 
 The repository ships with a portable `SKILL.md` and a Claude Code plugin manifest.

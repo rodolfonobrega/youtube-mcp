@@ -29,7 +29,9 @@ fn tools_schema() -> Value {
                     "from_date": { "type": "string", "description": "Inclusive YYYY-MM-DD lower bound." },
                     "to_date": { "type": "string", "description": "Inclusive YYYY-MM-DD upper bound." },
                     "backend": { "type": "string", "enum": ["http", "brave"], "default": "http" },
-                    "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum videos returned; the complete search remains saved in the session." }
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum videos returned; the complete search remains saved in the session." },
+                    "rank": { "type": "boolean", "default": false, "description": "Order returned videos by approximate lexical relevance to the queries before limiting; may miss relevant videos with different wording." },
+                    "compact": { "type": "boolean", "default": false, "description": "Return only ID, title, channel, duration, URL and origin for each video." }
                 },
                 "required": ["query"]
             }
@@ -44,6 +46,10 @@ fn tools_schema() -> Value {
                     "seeds": { "type": "integer", "minimum": 1, "maximum": 20, "default": 5 },
                     "depth": { "type": "integer", "minimum": 1, "maximum": 4, "default": 1 },
                     "limit": { "type": "integer", "minimum": 1, "maximum": 200, "default": 60, "description": "Maximum total videos in the session, including existing results; set above the current total to discover more." },
+                    "response_limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum videos in the response; does not change the saved session or exploration limit." },
+                    "only_new": { "type": "boolean", "default": false, "description": "Return only videos discovered by this call." },
+                    "rank": { "type": "boolean", "default": false, "description": "Order returned videos by approximate lexical relevance to the session queries; does not change which videos are saved." },
+                    "compact": { "type": "boolean", "default": false, "description": "Return only ID, title, channel, duration, URL and origin for each video." },
                     "backend": { "type": "string", "enum": ["http", "brave"], "default": "http" }
                 },
                 "required": ["session"]
@@ -66,7 +72,9 @@ fn tools_schema() -> Value {
                 "properties": {
                     "id": { "type": "string" },
                     "from": { "type": "string", "description": "Optional start timestamp (e.g. 1:00)." },
-                    "to": { "type": "string", "description": "Optional end timestamp (e.g. 5:00)." }
+                    "to": { "type": "string", "description": "Optional end timestamp (e.g. 5:00)." },
+                    "max_segments": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "Limit returned segments; use next_offset to continue with the same time range." },
+                    "offset": { "type": "integer", "minimum": 0, "default": 0, "description": "Skip this many segments within the selected time range." }
                 },
                 "required": ["id"]
             }
@@ -205,6 +213,56 @@ fn explore_limit_message(initial_total: usize, limit: usize) -> Option<String> {
     }
 }
 
+fn response_videos(
+    videos: &[ytcore::Video],
+    queries: &[String],
+    args: &Value,
+    limit_key: &str,
+) -> Vec<Value> {
+    let selected: Vec<ytcore::Video> = if args.get("rank").and_then(Value::as_bool).unwrap_or(false)
+    {
+        ytcore::rerank::lexical_rank_queries(queries, videos)
+            .into_iter()
+            .map(|r| r.video)
+            .collect()
+    } else {
+        videos.to_vec()
+    };
+    let limit = args
+        .get(limit_key)
+        .and_then(Value::as_u64)
+        .map(|n| n.clamp(1, 200) as usize)
+        .unwrap_or(selected.len());
+    let compact = args
+        .get("compact")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    selected.into_iter().take(limit).map(|v| {
+        if compact {
+            json!({"id": v.id, "title": v.title, "channel": v.channel, "duration": v.duration, "url": v.url, "origin": v.origin})
+        } else {
+            serde_json::to_value(v).expect("Video serialization is infallible")
+        }
+    }).collect()
+}
+
+fn paginate_segments<T>(segments: Vec<T>, args: &Value) -> (Vec<T>, usize, Option<usize>) {
+    let total = segments.len();
+    let offset = args
+        .get("offset")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+        .min(total as u64) as usize;
+    let limit = args
+        .get("max_segments")
+        .and_then(Value::as_u64)
+        .map(|n| n.clamp(1, 1000) as usize)
+        .unwrap_or(total);
+    let page: Vec<T> = segments.into_iter().skip(offset).take(limit).collect();
+    let next = offset + page.len();
+    (page, total, (next < total).then_some(next))
+}
+
 async fn call_tool(name: &str, args: &Value, client: &Client) -> Result<Value> {
     let store = Store::at(Store::default_root()?);
     match name {
@@ -292,9 +350,8 @@ async fn call_tool(name: &str, args: &Value, client: &Client) -> Result<Value> {
             };
             store.save_session(&session)?;
             let total = videos.len();
-            let limit = args.get("limit").and_then(Value::as_u64).map(|n| n.clamp(1, 200) as usize);
-            if let Some(limit) = limit { videos.truncate(limit); }
-            Ok(json!({ "id": id, "count": videos.len(), "total": total, "videos": videos }))
+            let returned = response_videos(&videos, &session.queries, args, "limit");
+            Ok(json!({ "id": id, "count": returned.len(), "total": total, "videos": returned }))
         }
         "youtube_explore" => {
             let session_id = req_str(args, "session")?;
@@ -327,6 +384,16 @@ async fn call_tool(name: &str, args: &Value, client: &Client) -> Result<Value> {
             let outcome =
                 ytcore::explore::expand_with(&mut session, &opts, &mut source, |_| {}).await?;
             store.save_session(&session)?;
+            let only_new = args
+                .get("only_new")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let candidates = if only_new {
+                &outcome.added
+            } else {
+                &session.videos
+            };
+            let returned = response_videos(candidates, &session.queries, args, "response_limit");
             Ok(json!({
                 "session": session_id,
                 "added": outcome.added.len(),
@@ -337,7 +404,8 @@ async fn call_tool(name: &str, args: &Value, client: &Client) -> Result<Value> {
                 "reason": if initial_total >= limit { Some("limit_reached") } else { None },
                 "message": explore_limit_message(initial_total, limit),
                 "errors": outcome.errors,
-                "videos": session.videos
+                "returned": returned.len(),
+                "videos": returned
             }))
         }
         "youtube_video" => {
@@ -365,7 +433,10 @@ async fn call_tool(name: &str, args: &Value, client: &Client) -> Result<Value> {
                 .into_iter()
                 .filter(|s| s.start <= to && s.start + s.duration >= from)
                 .collect();
-            Ok(json!({ "id": id, "count": segments.len(), "segments": segments, "caption_origin": "unknown", "notice": "Captions may contain errors. Verify prices, numbers, and other important details against the original audio at the indicated timestamps." }))
+            let (selected, total, next_offset) = paginate_segments(segments, args);
+            Ok(
+                json!({ "id": id, "count": selected.len(), "total": total, "next_offset": next_offset, "segments": selected, "caption_origin": "unknown", "notice": "Captions may contain errors. Verify prices, numbers, and other important details against the original audio at the indicated timestamps." }),
+            )
         }
         "youtube_grep" => {
             let id = req_str(args, "id")?;
@@ -377,7 +448,9 @@ async fn call_tool(name: &str, args: &Value, client: &Client) -> Result<Value> {
                 .into_iter()
                 .filter(|s| s.text.to_lowercase().contains(&term))
                 .collect();
-            Ok(json!({ "id": id, "term": term, "count": matches.len(), "matches": matches, "caption_origin": "unknown", "notice": "Captions may contain errors. Verify prices, numbers, and other important details against the original audio at the indicated timestamps." }))
+            Ok(
+                json!({ "id": id, "term": term, "count": matches.len(), "matches": matches, "caption_origin": "unknown", "notice": "Captions may contain errors. Verify prices, numbers, and other important details against the original audio at the indicated timestamps." }),
+            )
         }
         "youtube_related" => {
             let id = req_str(args, "id")?;
@@ -423,8 +496,13 @@ async fn call_tool(name: &str, args: &Value, client: &Client) -> Result<Value> {
                     texts.push((video.id.clone(), joined));
                 }
             }
-            let refs: Vec<_> = texts.iter().map(|(id, t)| (id.as_str(), t.as_str())).collect();
-            Ok(serde_json::to_value(ytcore::links::extract(&refs, min_count, top))?)
+            let refs: Vec<_> = texts
+                .iter()
+                .map(|(id, t)| (id.as_str(), t.as_str()))
+                .collect();
+            Ok(serde_json::to_value(ytcore::links::extract(
+                &refs, min_count, top,
+            ))?)
         }
         "youtube_rerank" => {
             let session_id = req_str(args, "session")?;
@@ -436,7 +514,10 @@ async fn call_tool(name: &str, args: &Value, client: &Client) -> Result<Value> {
             }
             let ranked = ytcore::rerank::lexical_rank_queries(&queries, &session.videos);
             session.videos = ranked.iter().map(|i| i.video.clone()).collect();
-            session.scores = ranked.iter().map(|i| (i.video.id.clone(), i.score)).collect();
+            session.scores = ranked
+                .iter()
+                .map(|i| (i.video.id.clone(), i.score))
+                .collect();
             session.score_reasons = ranked
                 .iter()
                 .filter_map(|i| i.reason.as_ref().map(|r| (i.video.id.clone(), r.clone())))
@@ -466,7 +547,10 @@ async fn call_tool(name: &str, args: &Value, client: &Client) -> Result<Value> {
                 return Ok(json!({ "status": "none", "session": session_id }));
             }
             let data: Value = serde_json::from_slice(&std::fs::read(&req_path)?)?;
-            let state = data.get("state").and_then(Value::as_str).unwrap_or("waiting");
+            let state = data
+                .get("state")
+                .and_then(Value::as_str)
+                .unwrap_or("waiting");
             if state == "waiting" {
                 Ok(json!({ "status": "waiting", "session": session_id }))
             } else {
@@ -476,7 +560,10 @@ async fn call_tool(name: &str, args: &Value, client: &Client) -> Result<Value> {
         "youtube_doctor" => {
             let id = "jNQXAC9IVRw";
             let checks = [
-                ("search", client.search("YouTube").await.map(|v| !v.is_empty())),
+                (
+                    "search",
+                    client.search("YouTube").await.map(|v| !v.is_empty()),
+                ),
                 (
                     "details",
                     client.details(id).await.map(|v| !v.video.title.is_empty()),
@@ -693,7 +780,54 @@ mod tests {
         assert_eq!(explore_limit_message(59, 60), None);
         assert!(explore_limit_message(60, 60).unwrap().contains("above 60"));
         assert!(explore_limit_message(63, 60).unwrap().contains("above 63"));
-        assert!(explore_limit_message(200, 200).unwrap().contains("cannot exceed 200"));
+        assert!(explore_limit_message(200, 200)
+            .unwrap()
+            .contains("cannot exceed 200"));
+    }
+
+    #[test]
+    fn compact_ranked_results_are_limited_without_losing_source_videos() {
+        let videos = vec![
+            ytcore::Video {
+                id: "aaaaaaaaaaa".into(),
+                title: "Notícias de política".into(),
+                description: Some("x".repeat(10000)),
+                ..Default::default()
+            },
+            ytcore::Video {
+                id: "bbbbbbbbbbb".into(),
+                title: "Impressora térmica para etiquetas".into(),
+                description: Some("long description".into()),
+                ..Default::default()
+            },
+        ];
+        let args = json!({"rank": true, "compact": true, "limit": 1});
+        let result = response_videos(&videos, &["impressora térmica".into()], &args, "limit");
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0]["id"], "bbbbbbbbbbb");
+        assert!(result[0].get("description").is_none());
+        assert_eq!(videos.len(), 2);
+        let original_order = response_videos(&videos, &[], &json!({}), "limit");
+        assert_eq!(original_order.len(), 2);
+        assert_eq!(original_order[0]["id"], "aaaaaaaaaaa");
+        assert!(original_order[0].get("description").is_some());
+    }
+
+    #[test]
+    fn transcript_pages_do_not_skip_or_repeat_segments() {
+        let (first, total, next) =
+            paginate_segments(vec![0, 1, 2, 3, 4], &json!({"max_segments": 2}));
+        assert_eq!((first, total, next), (vec![0, 1], 5, Some(2)));
+        let (second, _, next) = paginate_segments(
+            vec![0, 1, 2, 3, 4],
+            &json!({"max_segments": 2, "offset": 2}),
+        );
+        assert_eq!((second, next), (vec![2, 3], Some(4)));
+        let (last, _, next) = paginate_segments(
+            vec![0, 1, 2, 3, 4],
+            &json!({"max_segments": 2, "offset": 4}),
+        );
+        assert_eq!((last, next), (vec![4], None));
     }
 
     #[test]
@@ -703,7 +837,15 @@ mod tests {
         assert!(list.len() >= 10);
         for tool in list {
             let props = tool["inputSchema"]["properties"].as_object().unwrap();
-            for forbidden in ["server", "model", "output", "exec", "command", "path", "browser_path"] {
+            for forbidden in [
+                "server",
+                "model",
+                "output",
+                "exec",
+                "command",
+                "path",
+                "browser_path",
+            ] {
                 assert!(
                     !props.contains_key(forbidden),
                     "tool {} must not expose {forbidden}",
