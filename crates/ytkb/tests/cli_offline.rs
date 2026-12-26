@@ -1,8 +1,35 @@
 use std::{
     fs,
+    io::Write,
     path::Path,
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
 };
+
+#[test]
+fn mcp_reports_version_and_explains_reached_explore_limit() {
+    let root = tempfile::tempdir().unwrap();
+    session(root.path());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ytkb"))
+        .env("YTKB_SUPPORT_DIR", root.path())
+        .arg("mcp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    writeln!(stdin, "{}", serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}})).unwrap();
+    writeln!(stdin, "{}", serde_json::json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"youtube_explore","arguments":{"session":"s1","limit":1}}})).unwrap();
+    drop(stdin);
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    let lines: Vec<serde_json::Value> = String::from_utf8(output.stdout).unwrap().lines().map(|s| serde_json::from_str(s).unwrap()).collect();
+    assert_eq!(lines[0]["result"]["serverInfo"]["version"], env!("CARGO_PKG_VERSION"));
+    let result = &lines[1]["result"]["structuredContent"];
+    assert_eq!(result["calls"], 0);
+    assert_eq!(result["reason"], "limit_reached");
+    assert_eq!(result["initial_total"], 1);
+    assert!(result["message"].as_str().unwrap().contains("above 1"));
+}
 
 fn run(root: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_ytkb"))
@@ -507,7 +534,7 @@ fn run_headless_claude(root: &Path, fake: &Path, args: &[&str]) -> Output {
 
 #[cfg(windows)]
 #[test]
-fn rerank_usa_claude_headless_quando_servidor_ausente() {
+fn rerank_ignora_configuracao_legada_de_claude() {
     let root = tempfile::tempdir().unwrap();
     session(root.path());
     let fake = fake_claude(root.path(), r#"echo {"teste": {"abc": 0.87}}"#);
@@ -517,28 +544,22 @@ fn rerank_usa_claude_headless_quando_servidor_ausente() {
         "stderr: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("headless pelo Claude"));
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(value[0]["video"]["id"], "abc");
-    assert!((value[0]["score"].as_f64().unwrap() - 0.87).abs() < 1e-9);
-    assert!(value[0].get("reason").is_none() || value[0]["reason"].is_null());
+    assert_eq!(value[0]["reason"], "pouca relação");
     let saved: serde_json::Value =
         serde_json::from_slice(&fs::read(root.path().join("sessions/s1.json")).unwrap()).unwrap();
-    assert_eq!(saved["modelScores"]["teste"]["abc"], 0.87);
-    assert_eq!(saved["scores"]["abc"], 0.87);
+    assert!(saved["modelScores"].as_object().unwrap().is_empty());
 }
 
 #[cfg(windows)]
 #[test]
-fn rerank_cai_para_palavras_quando_claude_falha() {
+fn rerank_ignora_configuracao_legada_invalida() {
     let root = tempfile::tempdir().unwrap();
     session(root.path());
     let fake = fake_claude(root.path(), "echo resposta sem json");
     let output = run_headless_claude(root.path(), &fake, &["--json", "rerank", "--session", "s1"]);
     assert!(output.status.success());
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("Classificação headless pelo Claude falhou"));
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(value[0]["reason"], "pouca relação");
 }
@@ -555,8 +576,6 @@ fn rerank_llm_sem_claude_usa_palavras() {
         &["--json", "rerank", "--session", "s1"],
     );
     assert!(output.status.success());
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(out.status.success());
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(value[0]["reason"], "pouca relação");
 }

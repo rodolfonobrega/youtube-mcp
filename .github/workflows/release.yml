@@ -43,6 +43,16 @@ jobs:
       - name: Build ytkb (CLI + MCP server)
         run: cargo build --release --locked -p ytkb --target ${{ matrix.target }}
 
+      - name: Verify release version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $expected = $env:GITHUB_REF_NAME.Substring(1)
+          $actual = & "target/${{ matrix.target }}/release/${{ matrix.bin }}" --version
+          if ($actual -cne "ytkb $expected") { throw "Tag version $expected does not match binary: $actual" }
+          $pluginVersion = (Get-Content .claude-plugin/plugin.json -Raw | ConvertFrom-Json).version
+          if ($pluginVersion -cne $expected) { throw "Tag version $expected does not match plugin: $pluginVersion" }
+
       - name: Package (Unix)
         if: runner.os != 'Windows'
         run: |

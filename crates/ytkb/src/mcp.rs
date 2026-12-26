@@ -28,7 +28,8 @@ fn tools_schema() -> Value {
                     "max_age": { "type": "string", "enum": ["dia", "semana", "mes", "ano", "day", "week", "month", "year"] },
                     "from_date": { "type": "string", "description": "Inclusive YYYY-MM-DD lower bound." },
                     "to_date": { "type": "string", "description": "Inclusive YYYY-MM-DD upper bound." },
-                    "backend": { "type": "string", "enum": ["http", "brave"], "default": "http" }
+                    "backend": { "type": "string", "enum": ["http", "brave"], "default": "http" },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum videos returned; the complete search remains saved in the session." }
                 },
                 "required": ["query"]
             }
@@ -42,7 +43,7 @@ fn tools_schema() -> Value {
                     "session": { "type": "string" },
                     "seeds": { "type": "integer", "minimum": 1, "maximum": 20, "default": 5 },
                     "depth": { "type": "integer", "minimum": 1, "maximum": 4, "default": 1 },
-                    "limit": { "type": "integer", "minimum": 1, "maximum": 200, "default": 60 },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 200, "default": 60, "description": "Maximum total videos in the session, including existing results; set above the current total to discover more." },
                     "backend": { "type": "string", "enum": ["http", "brave"], "default": "http" }
                 },
                 "required": ["session"]
@@ -194,6 +195,16 @@ fn now_ms() -> u64 {
         .as_millis() as u64
 }
 
+fn explore_limit_message(initial_total: usize, limit: usize) -> Option<String> {
+    if initial_total < limit {
+        None
+    } else if initial_total >= 200 {
+        Some(format!("Session already contains {initial_total} videos; the MCP limit cannot exceed 200. Start a smaller search session to explore."))
+    } else {
+        Some(format!("Session already contains {initial_total} videos, reaching the total limit of {limit}; set limit above {initial_total} to explore."))
+    }
+}
+
 async fn call_tool(name: &str, args: &Value, client: &Client) -> Result<Value> {
     let store = Store::at(Store::default_root()?);
     match name {
@@ -280,7 +291,10 @@ async fn call_tool(name: &str, args: &Value, client: &Client) -> Result<Value> {
                 model_scores: BTreeMap::new(),
             };
             store.save_session(&session)?;
-            Ok(json!({ "id": id, "count": videos.len(), "videos": videos }))
+            let total = videos.len();
+            let limit = args.get("limit").and_then(Value::as_u64).map(|n| n.clamp(1, 200) as usize);
+            if let Some(limit) = limit { videos.truncate(limit); }
+            Ok(json!({ "id": id, "count": videos.len(), "total": total, "videos": videos }))
         }
         "youtube_explore" => {
             let session_id = req_str(args, "session")?;
@@ -302,6 +316,7 @@ async fn call_tool(name: &str, args: &Value, client: &Client) -> Result<Value> {
                 .clamp(1, 200) as usize;
             let backend = validate_backend(str_arg(args, "backend").unwrap_or("http"))?;
             let mut session = store.load_session(session_id)?;
+            let initial_total = session.videos.len();
             let opts = ytcore::explore::ExploreOptions {
                 seeds,
                 depth,
@@ -317,6 +332,10 @@ async fn call_tool(name: &str, args: &Value, client: &Client) -> Result<Value> {
                 "added": outcome.added.len(),
                 "total": session.videos.len(),
                 "calls": outcome.calls,
+                "initial_total": initial_total,
+                "limit": limit,
+                "reason": if initial_total >= limit { Some("limit_reached") } else { None },
+                "message": explore_limit_message(initial_total, limit),
                 "errors": outcome.errors,
                 "videos": session.videos
             }))
@@ -346,7 +365,7 @@ async fn call_tool(name: &str, args: &Value, client: &Client) -> Result<Value> {
                 .into_iter()
                 .filter(|s| s.start <= to && s.start + s.duration >= from)
                 .collect();
-            Ok(json!({ "id": id, "count": segments.len(), "segments": segments }))
+            Ok(json!({ "id": id, "count": segments.len(), "segments": segments, "caption_origin": "unknown", "notice": "Captions may contain errors. Verify prices, numbers, and other important details against the original audio at the indicated timestamps." }))
         }
         "youtube_grep" => {
             let id = req_str(args, "id")?;
@@ -358,7 +377,7 @@ async fn call_tool(name: &str, args: &Value, client: &Client) -> Result<Value> {
                 .into_iter()
                 .filter(|s| s.text.to_lowercase().contains(&term))
                 .collect();
-            Ok(json!({ "id": id, "term": term, "count": matches.len(), "matches": matches }))
+            Ok(json!({ "id": id, "term": term, "count": matches.len(), "matches": matches, "caption_origin": "unknown", "notice": "Captions may contain errors. Verify prices, numbers, and other important details against the original audio at the indicated timestamps." }))
         }
         "youtube_related" => {
             let id = req_str(args, "id")?;
@@ -668,6 +687,14 @@ pub async fn serve(client: &Client) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explore_limit_explains_when_no_requests_can_be_made() {
+        assert_eq!(explore_limit_message(59, 60), None);
+        assert!(explore_limit_message(60, 60).unwrap().contains("above 60"));
+        assert!(explore_limit_message(63, 60).unwrap().contains("above 63"));
+        assert!(explore_limit_message(200, 200).unwrap().contains("cannot exceed 200"));
+    }
 
     #[test]
     fn tools_schema_never_exposes_exec_or_output_paths() {

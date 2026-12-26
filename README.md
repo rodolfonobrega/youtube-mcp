@@ -148,6 +148,8 @@ If your client can't find `ytkb`, replace `ytkb` in the configuration with the a
 
 There's no separate server package to install, background service to manage, or network port to configure.
 
+The optional `youtube_search` argument `limit` limits the returned list, while the complete results remain in the saved session. For `youtube_explore`, `limit` is the maximum **total** session size, including existing videos, with a maximum of 200. When the session already meets that limit, the response explains why no related videos were fetched. Captions can contain recognition errors: verify important prices and numbers against the original audio at the returned timestamps.
+
 ## Agent skill
 
 The repository ships with a portable `SKILL.md` and a Claude Code plugin manifest.
